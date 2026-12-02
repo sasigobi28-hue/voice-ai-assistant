@@ -54,12 +54,8 @@ const DEFAULTS = {
     resumePhrases: ['resume listening', 'start listening', 'கேள்', 'listen pannu']
   },
   language: {
-    app: 'en',
-    reply: 'same',
-    listen: 'en-IN',
-    autoSwitchListen: false,
+    mode: 'en',
     switchByVoice: true,
-    switchChanges: 'all',
     confirmOn: true,
     phrasesEnglish: ['english mode', 'speak in english', 'english la pesu', 'இங்கிலீஷ்ல பேசு', 'இங்கிலீஷ் மோட்', 'இங்கிலிஷ் மோட்', 'இங்கிலீஸ் மோட்'],
     phrasesTamil: ['tamil mode', 'speak in tamil', 'tamil la pesu', 'தமிழ்ல பேசு', 'தமிழ் மோட்'],
@@ -67,7 +63,6 @@ const DEFAULTS = {
     confirmEnglish: 'Okay, English mode on.',
     confirmTamil: 'சரி, தமிழ் மோட் ஆன்.',
     confirmTanglish: 'Okay, Tanglish mode on aachu.',
-    restartNote: 'Switching the microphone language. A short pause is normal.',
     noVoiceMessage: 'This phone has no voice for that language, so I kept the previous language.'
   },
   voice: {
@@ -101,7 +96,7 @@ const DEFAULTS = {
   },
   ai: {
     enabled: true,
-    provider: 'gemini',
+    provider: 'free',
     geminiKey: '',
     geminiModel: 'gemini-2.5-flash',
     groqKey: '',
@@ -234,7 +229,8 @@ const DEFAULTS = {
     offline: 'I am offline right now. Device control, timers, lists and time still work, but general questions need the internet.',
     error: 'Sorry, something went wrong.',
     notUnderstood: 'Sorry, I did not catch that.',
-    noKey: 'Please add your free AI key in Settings, under AI provider.',
+    noKey: 'Please add your AI key in Settings, or choose Free AI there.',
+    aiBusy: 'The free AI allows one answer every 45 seconds. Please ask again in a little while.',
     paused: 'Listening paused.',
     resumed: 'I am listening again.',
     noLive: 'Sorry, I could not get live information for that right now.'
@@ -248,13 +244,10 @@ const DEFAULTS = {
 
 /* Choices for drop-down menus in Settings */
 const OPTIONS = {
-  'language.app': ['en', 'ta', 'tanglish'],
-  'language.reply': ['same', 'en', 'ta', 'tanglish'],
-  'language.listen': ['en-IN', 'ta-IN'],
-  'language.switchChanges': ['all', 'replyOnly'],
+  'language.mode': ['en', 'ta', 'tanglish'],
   'voice.gender': ['male', 'female', 'auto'],
   'voice.autoStyles.gender': ['male', 'female'],
-  'ai.provider': ['gemini', 'groq'],
+  'ai.provider': ['free', 'gemini', 'groq'],
   'devices.type': ['bulb', 'fan', 'plug', 'switch'],
   'devices.profile': ['bulb-v2', 'bulb-v1', 'plug', 'switch', 'fan'],
   'devices.version': ['3.1', '3.3', '3.4', '3.5'],
@@ -270,9 +263,12 @@ const OPTIONS = {
   'briefing.items.item': ['greeting', 'time', 'date', 'weather', 'reminders', 'timers', 'news']
 };
 
+/* Friendly names shown in drop-down menus */
+const OPTION_LABELS = { en: 'English', ta: 'தமிழ் (Tamil)', tanglish: 'Tanglish', free: 'Free AI (no key needed)', gemini: 'Google Gemini (your key)', groq: 'Groq (your key)' };
+
 /* Section titles shown in Settings (editable here only if you really want) */
 const SECTION_TITLES = {
-  general: 'Name and wake phrase', behavior: 'Behavior', language: 'Languages', voice: 'Voice (male / female and styles)',
+  general: 'Name and wake phrase', behavior: 'Behavior', language: 'Language (English / தமிழ் / Tanglish)', voice: 'Voice (male / female and styles)',
   ai: 'AI provider and personality', sources: 'Answer sources (Wikipedia, weather, news...)', helper: 'Device helper server',
   deviceWords: 'Device command words', devices: 'Devices', nightLampAutoOff: 'Night lamp auto-off', scenes: 'Scenes',
   briefing: 'Daily briefing', timers: 'Timers and alarms', reminders: 'Reminders', lists: 'Shopping and to-do lists',

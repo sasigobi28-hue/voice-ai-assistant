@@ -16,7 +16,8 @@ const HINTS = {
   'ai.geminiKey': 'Free key: aistudio.google.com → Get API key. It is saved only on this phone.',
   'ai.groqKey': 'Free key: console.groq.com → API Keys. It is saved only on this phone.',
   'helper.url': 'Best: run the helper in Termux on this same phone and keep http://127.0.0.1:8787. A PC address (http://192.168.x.x) is usually blocked by Chrome because this app runs on HTTPS. See Help.',
-  'language.autoSwitchListen': 'The microphone can only listen for one language at a time. When ON, it swaps between English and Tamil each time it hears nothing. Not perfect, but it helps.',
+  'language.mode': 'One choice for everything: the screen words, the language it speaks, and the language the microphone listens for. Tanglish listens in English.',
+  'ai.provider': 'Free AI works with no key (about one answer every 45 seconds). For faster answers, get a free Gemini or Groq key and choose it here.',
   'voice.pitchFallback': 'If the phone has no voice of the chosen gender, shift the pitch instead. This is only an approximation.',
   'sources.order': 'The order in which answer sources are tried for questions.',
   'sources.cricApiKey': 'Optional free key from cricapi.com for live cricket scores.',
@@ -41,7 +42,7 @@ function changed(path, v) {
   const p = path.join('.');
   if (p === 'ai.personality' && CFG.ai.presets[v]) { CFG.ai.systemPrompt = CFG.ai.presets[v]; saveCfg(); rerenderSection('ai'); }
   if (path[0] === 'look' || p.startsWith('general.name') || p.startsWith('battery')) { applyLook(); updateBattery(); }
-  if (path[0] === 'language' || path[0] === 'i18n') { if (path[1] === 'reply' || path[1] === 'app') S.replyLang = CFG.language.reply === 'same' ? CFG.language.app : CFG.language.reply; applyLanguage(); if (path[1] === 'app') renderSettings(); }
+  if (path[0] === 'language' || path[0] === 'i18n') { S.replyLang = langMode(); applyLanguage(); if (path[1] === 'mode') renderSettings(); }
   if (p === 'behavior.keepScreenOn' || p === 'behavior.screenFallbackVideo') syncWakeLock();
   if (p === 'behavior.alwaysListening' || p === 'behavior.autoRestart') { if (CFG.behavior.alwaysListening) startRecognition(); }
   if (path[0] === 'kids') updateBadges();
@@ -84,7 +85,7 @@ function field(key, val, path) {
   else if (typeof val === 'object' && val !== null) input = objectEditor(val, path);
   else if (OPTIONS[gpath(path)] || key === 'personality') {
     const opts = key === 'personality' ? Object.keys(CFG.ai.presets) : OPTIONS[gpath(path)];
-    input = el('select', { onchange: e => changed(path, e.target.value) }, opts.map(o => el('option', { value: o, ...(o === val ? { selected: true } : {}) }, o === '' ? '(none)' : o)));
+    input = el('select', { onchange: e => changed(path, e.target.value) }, opts.map(o => el('option', { value: o, ...(o === val ? { selected: true } : {}) }, o === '' ? '(none)' : (OPTION_LABELS[o] || o))));
   }
   else if (key === 'device') {
     input = el('select', { onchange: e => changed(path, e.target.value) }, CFG.devices.map(d => el('option', { value: d.id, ...(d.id === val ? { selected: true } : {}) }, d.name + ' (' + d.id + ')')));
@@ -175,7 +176,7 @@ function privacyPanel() {
   const box = el('div', { class: 'card' }, el('b', {}, T('privacy')));
   box.append(el('p', {}, 'Everything is stored only in this browser on this phone:'));
   box.append(el('ul', {}, sizes.map(([k, label]) => el('li', {}, label + ': ' + Math.round((localStorage.getItem(k) || '').length / 1024 * 10) / 10 + ' KB')), el('li', {}, 'Songs you added from this phone (browser database): ' + music.local.length + ' files')));
-  box.append(el('p', { class: 'hint' }, 'Data leaves the phone only when needed: your question text goes to the AI provider you chose (Gemini or Groq); city names go to Open-Meteo; search words go to Wikipedia or the dictionary; currency questions go to open.er-api.com; device commands go to your own helper server. Nothing else is sent anywhere, and there is no tracking.'));
+  box.append(el('p', { class: 'hint' }, 'Data leaves the phone only when needed: your question text goes to the AI you chose (Free AI = Pollinations, or Gemini, or Groq); city names go to Open-Meteo; search words go to Wikipedia or the dictionary; currency questions go to open.er-api.com; device commands go to your own helper server. Nothing else is sent anywhere, and there is no tracking.'));
   box.append(el('button', { class: 'btn danger', type: 'button', onclick: deleteAllData }, T('deleteAll')));
   return box;
 }
@@ -257,7 +258,7 @@ function renderHelp() {
   $('#helpBody').innerHTML = `
 <h3>Quick start</h3>
 <ol>
-<li>Open <b>Settings → AI provider</b> and paste your free key. Gemini: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a>. Groq: <a href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a>.</li>
+<li>AI answers work at once with <b>Free AI</b> (no key, about one answer every 45 seconds). For faster answers, open <b>Settings → AI provider</b> and paste a free key. Gemini: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a>. Groq: <a href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a>.</li>
 <li>Say <b>"${CFG.general.wakePhrases[0] || 'hey ai'}"</b>, then your command. Or tap the circle and speak.</li>
 <li>Try: "what time is it", "set a 10 minute timer", "add milk to the list", "good night", "weather in Madurai tomorrow", "Tamil mode", "female voice, soft and soothing".</li>
 </ol>
@@ -273,7 +274,7 @@ function renderHelp() {
 <ul>
 <li><b>Screen lock stops the microphone.</b> Browsers cannot listen with the screen off. That is why this app keeps the screen on (now using: ${S.wakeMethod}) and dims it with the screensaver instead.</li>
 <li><b>Short beeps / pauses:</b> Chrome stops listening every so often. The app restarts it automatically, forever. A short gap is normal.</li>
-<li><b>One listening language at a time.</b> Switch by voice ("Tamil mode", "English mode") or with the language button. Language switch phrases are understood in both.</li>
+<li><b>Choose the language you will speak.</b> The language button at the top changes everything together: English, தமிழ் or Tanglish. In தமிழ் mode the microphone writes English words in Tamil letters, so speak Tamil in Tamil mode and English in English mode.</li>
 <li><b>HTTPS:</b> Chrome only allows the microphone on HTTPS sites, which is why the app is on GitHub Pages.</li>
 <li><b>Devices from an HTTPS page:</b> Chrome blocks calls to a plain http address on your Wi-Fi (like a PC at 192.168.1.5). Chrome does allow <b>http://127.0.0.1</b>, so the simplest setup is to run the helper server on this same phone with Termux.</li>
 <li><b>Voices:</b> The browser only uses voices installed on the phone, so some voice styles may sound alike. Speed and pitch make the difference.</li>

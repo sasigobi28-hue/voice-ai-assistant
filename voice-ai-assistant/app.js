@@ -31,6 +31,15 @@ function loadAll() {
   try { d = JSON.parse(localStorage.getItem(LS_DATA) || '{}'); } catch (e) {}
   CFG = merge(clone(DEFAULTS), c);
   DATA = merge(clone(DATA_DEFAULTS), d);
+  /* version 2: one language setting, free AI by default */
+  if (!CFG._v2) {
+    const L = CFG.language;
+    if (c.language && ['en', 'ta', 'tanglish'].includes(c.language.app)) L.mode = c.language.app;
+    if (CFG.ai.provider === 'gemini' && !CFG.ai.geminiKey) CFG.ai.provider = 'free';
+    CFG._v2 = true;
+  }
+  ['app', 'reply', 'listen', 'autoSwitchListen', 'switchChanges', 'restartNote'].forEach(k => delete CFG.language[k]);
+  saveCfg();
 }
 function saveCfg() { localStorage.setItem(LS_CFG, JSON.stringify(CFG)); }
 function saveData() { localStorage.setItem(LS_DATA, JSON.stringify(DATA)); }
@@ -48,7 +57,8 @@ function el(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid !== null && kid !== undefined) e.append(kid.nodeType ? kid : document.createTextNode(kid));
   return e;
 }
-function T(key) { const L = CFG.i18n[CFG.language.app] || {}; return L[key] || CFG.i18n.en[key] || key; }
+function langMode() { const m = CFG.language.mode; return ['en', 'ta', 'tanglish'].includes(m) ? m : 'en'; }
+function T(key) { const L = CFG.i18n[langMode()] || {}; return L[key] || CFG.i18n.en[key] || key; }
 function fmt(s, vars = {}) {
   return String(s || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars) ? vars[k] : (k === 'name' ? assistantName() : m));
 }
@@ -69,10 +79,12 @@ function log(msg) {
 function norm(s) {
   return String(s || '').toLowerCase().normalize('NFC')
     .replace(/[.,!?;:"“”‘’'()\[\]\-_/\\]/g, ' ')
-    .replace(/ீ/g, 'ி').replace(/ூ/g, 'ு')
-    .replace(/ே/g, 'ெ').replace(/ோ/g, 'ொ')
-    .replace(/[ஷஸ]/g, 'ச').replace(/ஃப/g, 'ப').replace(/ஃ/g, '')
     .replace(/\s+/g, ' ').trim();
+}
+/* folds small Tamil spelling differences (long/short vowels, ஷ/ஸ/ச, ஃ) for phrase matching */
+function fold(s) {
+  return s.replace(/ீ/g, 'ி').replace(/ூ/g, 'ு').replace(/ே/g, 'ெ').replace(/ோ/g, 'ொ')
+    .replace(/[ஷஸ]/g, 'ச').replace(/ஃப/g, 'ப').replace(/ஃ/g, '');
 }
 function lev(a, b) {
   if (a === b) return 0;
@@ -89,6 +101,7 @@ function sim(a, b) { return 1 - lev(a, b) / Math.max(a.length, b.length, 1); }
 /* returns index of word where phrase starts, or -1 */
 function phraseAt(text, phrase) {
   if (!phrase) return -1;
+  text = fold(text); phrase = fold(phrase);
   const tw = text.split(' '), pw = phrase.split(' ');
   for (let i = 0; i + pw.length <= tw.length; i++) {
     const win = tw.slice(i, i + pw.length).join(' ');
@@ -107,6 +120,7 @@ function phraseAt(text, phrase) {
 /* how well a phrase matches: 1 = exact, 0.85-0.99 = small spelling difference, 0 = no match */
 function phraseScore(text, phrase) {
   if (!phrase) return 0;
+  text = fold(text); phrase = fold(phrase);
   const tw = text.split(' '), pw = phrase.split(' ');
   let best = 0;
   for (let i = 0; i + pw.length <= tw.length; i++) {
@@ -296,7 +310,7 @@ function assistantName() {
    ========================================================= */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, recRunning = false, restartDelay = 400, gotResult = false;
-function listenLang() { return CFG.language.listen || 'en-IN'; }
+function listenLang() { return langMode() === 'ta' ? 'ta-IN' : 'en-IN'; }
 function startRecognition() {
   if (!SR || !S.started || speakingNow || recRunning || S.micBlocked) return;
   if (!CFG.behavior.alwaysListening && !isAwake() && !S.manual) { setState('idle'); return; }
@@ -314,9 +328,6 @@ function startRecognition() {
   };
   rec.onend = () => {
     recRunning = false;
-    if (CFG.language.autoSwitchListen && !gotResult) {
-      CFG.language.listen = CFG.language.listen === 'en-IN' ? 'ta-IN' : 'en-IN'; saveCfg(); updateLangButton();
-    }
     if (!speakingNow && CFG.behavior.autoRestart && !S.micBlocked) setTimeout(startRecognition, restartDelay);
     restartDelay = 400;
     if (!speakingNow && S.state !== 'thinking') setState('idle');
@@ -405,7 +416,8 @@ async function processCommand(text) {
 }
 
 /* ---------------- Language switching ---------------- */
-function detectReplyLang(raw) {
+function detectReplyLang() { return langMode(); }
+function oldDetectReplyLang(raw) { /* no longer used */
   if (CFG.language.reply !== 'same') return CFG.language.reply;
   if (/[஀-௿]/.test(raw)) return 'ta';
   if (/\b(pannu|panna|sollu|enna|epdi|eppadi|iruku|irukku|venum|vendam|podu|paaru|pesu|seri|sari|naan|unaku|enaku|ennoda|la pesu|nalla)\b/i.test(raw)) return 'tanglish';
@@ -422,12 +434,7 @@ function tryLanguageSwitch(text) {
 function switchLanguage(lang) {
   if (!hasVoiceFor(lang)) { say(CFG.language.noVoiceMessage, null, {}, { lang: S.replyLang }); toast(CFG.language.noVoiceMessage, 6000); return; }
   const L = CFG.language;
-  L.reply = lang; S.replyLang = lang;
-  if (L.switchChanges === 'all') {
-    L.app = lang;
-    const newListen = lang === 'ta' ? 'ta-IN' : 'en-IN';
-    if (newListen !== L.listen) { L.listen = newListen; toast(L.restartNote); }
-  }
+  L.mode = lang; S.replyLang = lang;
   saveCfg(); applyLanguage();
   const conf = { en: L.confirmEnglish, ta: L.confirmTamil, tanglish: L.confirmTanglish }[lang];
   if (L.confirmOn) say(conf, 'language switch', {}, { lang }); else restartRecognition();
@@ -879,10 +886,12 @@ function tamilDate(d = new Date()) {
 }
 async function hTimeDate(raw, t) {
   const L = S.replyLang;
+  if (/டைம்(?! செட்)|டைமு|நேரம்|மணி என்ன|மணி எத்தனை|மணி எவ்வளவு/.test(t) && !/டைமர்|அலாரம்|நிமிட/.test(t)) { await say(timeText(L), 'local clock'); return true; }
   if (/(what s the time|what is the time|what time is it|time now|current time|tell me the time|நேரம் என்ன|மணி என்ன|time enna|time sollu|மணி எத்தனை)/.test(t)) { await say(timeText(L), 'local clock'); return true; }
   if (/(tamil (month|date|calendar)|தமிழ் (மாதம்|தேதி)|tamil maasam)/.test(t)) {
     const td = tamilDate(); await say(L === 'ta' ? 'இன்று ' + td.ta + ' ' + td.day + ' (தோராயமாக).' : 'Today is ' + td.en + ' ' + td.day + ' in the Tamil calendar (approximate).', 'local calendar'); return true;
   }
+  if (/டேட்|தேதி|கிழமை|இன்னைக்கு என்ன நாள்|இன்று என்ன நாள்/.test(t)) { await say(dateText(L), 'local calendar'); return true; }
   if (/(what s the date|what is the date|today s date|todays date|what day is (it|today)|which day|date today|தேதி என்ன|இன்று என்ன நாள்|date enna|கிழமை|enna kizhamai)/.test(t)) { await say(dateText(L), 'local calendar'); return true; }
   const m = t.match(/how many days (?:until|till|to|left (?:for|until)) (.+)/);
   if (m) {
@@ -992,7 +1001,7 @@ async function weatherText(city, tomorrow) {
     return `Tomorrow in ${p.name}: ${WMO[w.daily.weather_code[i]] || 'mixed weather'}, between ${Math.round(w.daily.temperature_2m_min[i])} and ${Math.round(w.daily.temperature_2m_max[i])} degrees, with a ${w.daily.precipitation_probability_max[i]} percent chance of rain.`;
   }
   const c = w.current;
-  return `In ${p.name} it is ${Math.round(c.temperature_2m)} degrees with ${WMO[c.weather_code] || 'mixed weather'}${c.precipitation > 0 ? ', and it is raining now' : ''}. Today: up to ${Math.round(w.daily.temperature_2m_max[0])} degrees, ${w.daily.precipitation_probability_max[0]} percent chance of rain.`;
+  return `In ${p.name} it is ${Math.round(c.temperature_2m)} degrees, ${WMO[c.weather_code] || 'mixed weather'}${c.precipitation > 0 ? ', and it is raining now' : ''}. Today: up to ${Math.round(w.daily.temperature_2m_max[0])} degrees, ${w.daily.precipitation_probability_max[0]} percent chance of rain.`;
 }
 async function newsHeadlines(n) {
   const base = (CFG.helper.url || '').replace(/\/$/, '');
@@ -1079,14 +1088,14 @@ const SOURCES = {
     if (!navigator.onLine) { await say(CFG.replies.offline, 'offline'); return true; }
     if (!aiKey()) { await say(CFG.replies.noKey, 'no AI key'); return true; }
     const r = await askAI(raw, { grounding: true, history: true, devices: true });
-    if (r === null) { await say(CFG.replies.error, 'AI error'); return true; }
+    if (r === null) { await say(S.aiBusy ? CFG.replies.aiBusy : CFG.replies.error, 'AI error'); return true; }
     const j = parseActionJson(r);
     if (j && j.type === 'device') {
       const d = deviceById(j.device || '');
       if (d) { await deviceCommand(d, j.action || 'on', { brightness: j.brightness, color: j.color }); return true; }
     }
     if (j && j.type === 'scene') { const sc = CFG.scenes.find(s => norm(s.name) === norm(j.scene || '')); if (sc) { await runScene(sc); return true; } }
-    await say(r, CFG.ai.provider === 'gemini' ? 'Google Gemini' + (CFG.ai.googleSearchGrounding ? ' with Google Search' : '') : 'Groq (' + CFG.ai.groqModel + ')');
+    await say(r, aiName());
     return true;
   }
 };
@@ -1094,7 +1103,8 @@ const SOURCES = {
 /* =========================================================
    AI PROVIDERS (Gemini or Groq, your own free key)
    ========================================================= */
-function aiKey() { return CFG.ai.provider === 'gemini' ? CFG.ai.geminiKey : CFG.ai.groqKey; }
+function aiKey() { return CFG.ai.provider === 'free' ? 'free' : CFG.ai.provider === 'gemini' ? CFG.ai.geminiKey : CFG.ai.groqKey; }
+function aiName() { return CFG.ai.provider === 'free' ? 'the free AI (Pollinations)' : CFG.ai.provider === 'gemini' ? 'Google Gemini' + (CFG.ai.googleSearchGrounding ? ' with Google Search' : '') : 'Groq (' + CFG.ai.groqModel + ')'; }
 function canUseAI() { return CFG.ai.enabled && navigator.onLine && !!aiKey(); }
 function parseActionJson(r) {
   if (!/"type"\s*:/.test(r)) return null;
@@ -1137,6 +1147,16 @@ async function askAI(text, opts = {}) {
       const j = await r.json();
       if (!r.ok) throw new Error((j.error && j.error.message) || 'Gemini error ' + r.status);
       reply = ((j.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+    } else if (A.provider === 'free') {
+      S.aiBusy = false;
+      const r = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: sys }, ...hist.map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })), { role: 'user', content: text }] })
+      });
+      if (r.status === 402 || r.status === 429) { S.aiBusy = true; throw new Error('free AI limit, wait a little'); }
+      const j = await r.json();
+      if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || 'Free AI error ' + r.status);
+      reply = (j.choices?.[0]?.message?.content || '').trim();
     } else {
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + A.groqKey },
@@ -1197,7 +1217,7 @@ function updateScreensaver() {
     ss.style.setProperty('--ss-op', C.dim);
     ss.className = 'ss-' + C.clockStyle;
     $('#ssClock').textContent = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: C.clockStyle === 'digital' ? '2-digit' : undefined });
-    $('#ssDate').textContent = C.clockStyle === 'minimal' ? '' : now.toLocaleDateString(CFG.language.app === 'ta' ? 'ta-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#ssDate').textContent = C.clockStyle === 'minimal' ? '' : now.toLocaleDateString(langMode() === 'ta' ? 'ta-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   }
 }
 
@@ -1230,7 +1250,7 @@ function tick() {
   const now = new Date();
   if (CFG.look.showClock) {
     $('#clock').textContent = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: CFG.look.showSeconds ? '2-digit' : undefined });
-    $('#dateLine').textContent = now.toLocaleDateString(CFG.language.app === 'ta' ? 'ta-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#dateLine').textContent = now.toLocaleDateString(langMode() === 'ta' ? 'ta-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   }
   /* timers */
   const due = DATA.timers.filter(x => x.end <= Date.now());
@@ -1280,19 +1300,18 @@ function applyLook() {
   setState(S.state);
 }
 function applyLanguage() {
-  document.documentElement.lang = CFG.language.app === 'ta' ? 'ta' : 'en';
+  document.documentElement.lang = langMode() === 'ta' ? 'ta' : 'en';
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.dataset.t); });
   $('#pauseBtn').textContent = S.paused ? T('resume') : T('pause');
   updateLangButton();
   if (S.lastListenLang && S.lastListenLang !== listenLang()) restartRecognition();
 }
 function updateLangButton() {
-  const L = CFG.language;
-  $('#langBtn').textContent = ({ en: 'EN', ta: 'த', tanglish: 'TG' }[L.reply === 'same' ? L.app : L.reply] || 'EN') + ' · 🎤' + (L.listen === 'ta-IN' ? 'த' : 'EN');
+  $('#langBtn').textContent = { en: 'English', ta: 'தமிழ்', tanglish: 'Tanglish' }[langMode()];
 }
 function cycleLanguage() {
   const order = ['en', 'ta', 'tanglish'];
-  const cur = CFG.language.reply === 'same' ? CFG.language.app : CFG.language.reply;
+  const cur = langMode();
   switchLanguage(order[(order.indexOf(cur) + 1) % 3]);
 }
 function updateBadges() {
@@ -1392,7 +1411,7 @@ async function startApp() {
 
 function init() {
   loadAll();
-  S.replyLang = CFG.language.reply === 'same' ? CFG.language.app : CFG.language.reply;
+  S.replyLang = langMode();
   applyLook(); applyLanguage(); updateBadges(); initBattery(); renderTimers();
   $('#talkBtn').onclick = tapToTalk;
   $('#orb').onclick = tapToTalk;

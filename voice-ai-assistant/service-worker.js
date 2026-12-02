@@ -1,6 +1,6 @@
 /* service-worker.js - lets the app install like a real app and open without internet.
    Change VERSION whenever you upload new files, so phones pick up the update. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'voice-assistant-' + VERSION;
 const FILES = ['./', './index.html', './styles.css', './config.js', './app.js', './settings.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
