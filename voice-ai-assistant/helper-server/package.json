@@ -1,0 +1,9 @@
+{
+  "name": "voice-ai-helper",
+  "version": "1.0.0",
+  "description": "Free local helper for the Voice AI Home Assistant: controls Tuya / Smart Life bulbs and reads news feeds.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "tuyapi": "^7.7.0" },
+  "license": "MIT"
+}
